@@ -26,7 +26,7 @@ impl DynamicRange {
     }
 }
 
-fn parse_range(value: &str) -> DynamicRange {
+pub(crate) fn parse_range(value: &str) -> DynamicRange {
     match value.trim().to_ascii_lowercase().as_str() {
         "sdr" | "none" => DynamicRange::Sdr,
         "hdr10" => DynamicRange::Hdr10,

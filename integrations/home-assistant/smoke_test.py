@@ -1,7 +1,7 @@
 """Test the integration against Home Assistant Core and a local fake TV.
 
 Run from the repository root:
-uv run --no-project --python 3.14 --with homeassistant==2026.11.1 python integrations/home-assistant/smoke_test.py
+uv run --no-project --python 3.14 --with homeassistant==2026.11.3 python integrations/home-assistant/smoke_test.py
 """
 
 import asyncio

@@ -1786,7 +1786,9 @@ async fn run_daemon(config_path: PathBuf) -> Result<()> {
             }
             Err(e) => {
                 shared_state.set_sync_state(SyncState::Recovering, Some(e.to_string()));
-                let delay = match capture_recovery.failed(&e) {
+                let delay = match capture_recovery
+                    .failed(&e, signal_hold.active(std::time::Instant::now()))
+                {
                     RecoveryAction::Retry => {
                         if !runtime::wait_for_capture_retry(frame_interval, &shutdown).await {
                             break 'sync_loop;

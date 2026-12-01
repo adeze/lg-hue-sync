@@ -76,8 +76,6 @@ pub struct VtCapture {
     rgb_buffer: Vec<u8>,
     nv12_stream: Option<std::sync::Arc<crate::frame_stream::Nv12Stream>>,
     is_stopped: bool,
-    last_addr0: usize,
-    stale_count: u32,
     raw_stats_enabled: bool,
     last_raw_stats: Option<RawNv12Stats>,
     fn_current_buff_info: FnVtCaptureCurrentCaptureBuffInfo,
@@ -381,8 +379,6 @@ impl VtCapture {
                 rgb_buffer: vec![0; rgb_size],
                 nv12_stream: None,
                 is_stopped: false,
-                last_addr0: 0,
-                stale_count: 0,
                 raw_stats_enabled: false,
                 last_raw_stats: None,
                 fn_current_buff_info: *fn_current_buff_info,
@@ -550,23 +546,7 @@ impl ScreenCapture for VtCapture {
             }));
         }
 
-        let curr_addr = buf_info.start_addr0 as usize;
-        if curr_addr == self.last_addr0 {
-            self.stale_count += 1;
-            // Unchanged address for > 1.5s (90 frames at 60 FPS) indicates frozen video pipe / timing change
-            if self.stale_count >= 90 {
-                warn!("Hardware capture buffer address unchanged for 1.5s: resetting pipeline to prevent display mute...");
-                self.stop_stream();
-                return Err(CaptureError::RestartRequired {
-                    backend: "libvtcapture",
-                    reason: "buffer address unchanged for 90 acquisitions",
-                });
-            }
-        } else {
-            self.last_addr0 = curr_addr;
-            self.stale_count = 0;
-        }
-
+        // A driver can update pixels in place. Its buffer address is not a frame counter.
         let (y_len, uv_len, _) = nv12_lengths(self.width, self.height, self.stride)?;
         if buf_info.size0 < 0
             || (buf_info.size0 as usize) < y_len

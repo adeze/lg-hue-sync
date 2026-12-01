@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-01
+
+- Keep the last light colours through reported HDMI timing and SDR, HDR10 or Dolby Vision changes. Resume on the first ready, non-black frame within the existing five-second hold.
+- Retry temporarily unavailable frames on the current capture session during a detected switch. Reused buffer addresses no longer trigger capture restarts.
+- Update Rust, dashboard, Home Assistant test and build dependencies.
 - Move the independent Hue and Nanoleaf sync switches to the top of the Home Assistant card, remove duplicate connection rows and links, and tighten the spacing between panels.
 
 ## [1.5.0] - 2026-11-19

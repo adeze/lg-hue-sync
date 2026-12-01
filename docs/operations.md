@@ -4,7 +4,7 @@ Use `<tv-ip>` explicitly. Never add a private address or populated configuration
 
 ## Local gate
 
-Install [cargo-nextest](https://nexte.st/docs/installation/pre-built-binaries/) before running host checks. CI uses nextest 0.9.146.
+Install [cargo-nextest](https://nexte.st/docs/installation/pre-built-binaries/) before running host checks. CI uses nextest 0.9.152.
 
 ```bash
 make check
@@ -14,7 +14,7 @@ Run only the Rust tests with `make test` or `cargo nextest run --locked`.
 
 ### Optional Nix development environment
 
-`nix develop` supplies Rust 1.100.0 with rustfmt, Clippy and the ARMv7 standard library,
+`nix develop` supplies Rust 1.100.1 with rustfmt, Clippy and the ARMv7 standard library,
 plus nextest, uv/Python, Bun/Node, pkg-config and host build/package utilities. The
 checked-in `flake.lock` pins nixpkgs and rust-overlay. Supported hosts are Apple
 Silicon macOS and ARM64/x86-64 Linux. Nix runs on the build computer, not the TV.
@@ -87,14 +87,14 @@ the dashboard's video snapshot shares the cached video subscription. Audio-drive
 ARC and cached genre diagnostics are sampled on request.
 No foreground-app identifiers, titles or reply bodies are exposed in error logs.
 
-A known MAIN HDMI disconnect/mute or change in port, dimensions or frame rate
+A known MAIN HDMI disconnect/mute or change in port, dimensions, frame rate or reported dynamic range
 arms a separate transition hold. The daemon replays the last successful output
 without updating sampling history until a ready signal supplies a non-black frame,
 for at most five seconds. Further format notifications cannot extend the same hold.
 The ordinary pixel-black hold/fade remains active outside that window. Stop, standby,
 unsupported apps, output disable and terminal capture faults retain priority; a
-lost event feed cancels the transition hold. Capture errors retain their existing
-recovery limits and status. No hardware frame or cached output is fabricated.
+lost event feed cancels the transition hold. Temporary buffer unavailability during the hold retries the current capture session.
+If the hold expires while buffers remain unavailable, normal bounded recovery resumes. No hardware frame or cached output is fabricated.
 
 For TV validation, observe HDMI → app/Home → HDMI, verify capture release and
 automatic recovery, then repeat after manual Stop to confirm it stays stopped.
@@ -485,7 +485,7 @@ Default behavior preserves `config.json` in a timestamped backup directory. Use 
 
 ## Diagnostics
 
-Capture skips the first three consecutive unavailable frames. A fourth unavailable frame or an explicit backend transition releases the driver and retries after 750 ms, 1.5 s, then 3 s. Thirty seconds of valid hardware frames resets this recovery budget. Invalid frame layouts or an exhausted budget pause sync; the dashboard remains available, and **Start** or **Restart** permits a manual retry. Native failures retain their backend, operation, and return code in the daemon log. Hardware initialization retries use exponential backoff capped at 16 seconds.
+Capture skips the first three consecutive unavailable frames. Outside the signal-transition hold, a fourth unavailable frame or an explicit backend restart request releases the driver and retries after 750 ms, 1.5 s, then 3 s. Thirty seconds of valid hardware frames resets this recovery budget. Invalid frame layouts or an exhausted budget pause sync; the dashboard remains available, and **Start** or **Restart** permits a manual retry. Native failures retain their backend, operation, and return code in the daemon log. Hardware initialization retries use exponential backoff capped at 16 seconds.
 
 Full deployment installs `lg-hue-sync-log.timer`, which checks `daemon.log` every minute and truncates it in place at 1 MiB (1,048,576 bytes). The timer permits temporary size overshoot between checks, discards the previous log contents, and retains no archives. It preserves the inode used by the daemon's append-only stdout/stderr, so sync does not restart. The webOS Brew boot hook restores the timer after reboot; uninstall removes it. No Rust dependency or firmware-wide logging setting changes.
 

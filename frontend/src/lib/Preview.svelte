@@ -129,8 +129,8 @@
     {#if regions}
       <div class="zones" aria-label="Hue screen sampling zones">
         {#each devices as device (device.key)}
-          {@const color = deviceColor(device, status?.hue_colors || [])}
-          {@const orientation = orientationDescription(device.positions)}
+          {const color = $derived(deviceColor(device, status?.hue_colors || []))}
+          {const orientation = $derived(orientationDescription(device.positions))}
           <div
             class="zone"
             style:inset-inline-start={`${device.x_min * 100}%`}

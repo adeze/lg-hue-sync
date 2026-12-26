@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
+- Update the daemon’s networking and colour processing dependencies, including mdns-sd 0.23.1 and yuv 0.8.23.
+- Retain OpenSSL 3.6.3 for Hue Bridge compatibility after the OpenSSL 4.1 build failed to reconnect on a C1.
+- Refresh the dashboard with Svelte 5.63, TypeScript 7.1 and hls.js 1.7.5.
+- Existing TV configuration, light pairings and Home Assistant settings remain compatible.
+
 ## [1.5.1] - 2026-12-01
 
 - Keep the last light colours through reported HDMI timing and SDR, HDR10 or Dolby Vision changes. Resume on the first ready, non-black frame within the existing five-second hold.

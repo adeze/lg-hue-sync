@@ -30,7 +30,7 @@ jobs:
       - run: cargo clippy --bin lg-hue-sync -- -D warnings
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - run: bun install --cwd frontend --frozen-lockfile
       - run: make dashboard-check
       - name: Verify embedded dashboard matches sources

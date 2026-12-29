@@ -10,6 +10,26 @@ use tokio_util::sync::CancellationToken;
 
 const MAX_REPLY: u64 = 64 * 1024;
 
+#[cfg(target_os = "linux")]
+mod child_fds;
+
+fn command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(target_os = "linux")]
+    // SAFETY: the hook only uses allocation-free system calls in the child.
+    // Native webOS libraries open capture handles without FD_CLOEXEC. Rust's
+    // own descriptors are protected, but foreign descriptors need this too.
+    unsafe {
+        command.pre_exec(child_fds::close_on_exec);
+    }
+    command
+}
+
 pub async fn query(uri: &str, payload: &str) -> Result<Value> {
     query_program(
         Path::new("/usr/bin/luna-send"),
@@ -48,13 +68,9 @@ async fn subscribe_program(
     if shutdown.is_cancelled() {
         return Ok(());
     }
-    let mut child = Command::new(program)
-        .kill_on_drop(true)
+    let mut child = command(program)
         .args(["-i", uri, payload])
         // Keep stdin open as for one-shot queries; omit -f for one JSON reply per line.
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .context("could not start webOS subscription")?;
     let result = async {
@@ -128,13 +144,9 @@ async fn query_program(
     payload: &str,
     deadline: Duration,
 ) -> Result<Value> {
-    let mut child = Command::new(program)
-        .kill_on_drop(true)
+    let mut child = command(program)
         .args(["-n", "1", "-f", "-w", "1000", uri, payload])
         // This firmware exits at stdin EOF before its asynchronous reply arrives.
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .context("could not start webOS query")?;
     let result = timeout(deadline, async {
@@ -252,13 +264,11 @@ exec sleep 30
 
         fn assert_reaped(&self) {
             let pid = fs::read_to_string(self.0.join("luna-send.pid")).unwrap();
-            assert!(!std::process::Command::new("/bin/kill")
-                .args(["-0", pid.trim()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .unwrap()
-                .success());
+            assert_eq!(unsafe { libc::kill(pid.trim().parse().unwrap(), 0) }, -1);
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::ESRCH)
+            );
         }
     }
 
@@ -266,6 +276,52 @@ exec sleep 30
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn queries_and_subscriptions_exclude_foreign_capture_descriptors() {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        let file = fs::File::open("/dev/null").unwrap();
+        let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 512) };
+        assert!(fd >= 512);
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let fixture = SubscriptionFixture::new();
+        // Both transport paths must run the child hook, including a new
+        // subscription started after native capture has already opened a handle.
+        fs::write(
+            fixture.program(),
+            format!(
+                "#!/bin/sh\n[ ! -e /proc/self/fd/{} ] || exit 91\nprintf '%s\\n' '{{\"returnValue\":true}}'\n[ \"$1\" != '-i' ] || exec sleep 30\n",
+                fd.as_raw_fd()
+            ),
+        )
+        .unwrap();
+        query_program(
+            &fixture.program(),
+            "luna://test/get",
+            "{}",
+            Duration::from_secs(1),
+        )
+        .await
+        .unwrap();
+        let shutdown = CancellationToken::new();
+        let mut received = false;
+        subscribe_program(
+            &fixture.program(),
+            "luna://test/get",
+            "{}",
+            shutdown.clone(),
+            Duration::from_secs(1),
+            |_| {
+                received = true;
+                shutdown.cancel();
+            },
+        )
+        .await
+        .unwrap();
+        assert!(received);
+        assert_eq!(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) }, 0);
     }
 
     #[tokio::test]
@@ -418,13 +474,11 @@ esac
             }
         }
         let pid = fs::read_to_string(fixture.0.join("luna-send.pid")).unwrap();
-        assert!(!std::process::Command::new("/bin/kill")
-            .args(["-0", pid.trim()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .unwrap()
-            .success());
+        assert_eq!(unsafe { libc::kill(pid.trim().parse().unwrap(), 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
         assert!(query_program(
             &fixture.0.join("missing"),
             "luna://unused",

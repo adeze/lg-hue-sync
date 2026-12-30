@@ -164,15 +164,31 @@ fn read_driver_files() -> DriverFiles {
     }
 }
 
-fn read_bounded(reader: impl Read) -> io::Result<String> {
-    let mut bytes = Vec::new();
-    reader.take(MAX_DRIVER_REPLY + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_DRIVER_REPLY {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "driver status exceeds limit",
-        ));
+fn read_bounded(mut reader: impl Read) -> io::Result<String> {
+    let limit = MAX_DRIVER_REPLY as usize;
+    let mut bytes = vec![0u8; limit + 1];
+    let mut len = 0;
+    loop {
+        if len > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "driver status exceeds limit",
+            ));
+        }
+        match reader.read(&mut bytes[len..]) {
+            Ok(0) => break,
+            Ok(n) if n > bytes.len() - len => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "driver returned more bytes than requested",
+                ));
+            }
+            Ok(n) => len += n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
     }
+    bytes.truncate(len);
     String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
@@ -593,5 +609,45 @@ mod tests {
         assert!(read_bounded(&vec![b'x'; MAX_DRIVER_REPLY as usize][..]).is_ok());
         assert!(read_bounded(&vec![b'x'; MAX_DRIVER_REPLY as usize + 1][..]).is_err());
         assert!(read_bounded(&[0xff][..]).is_err());
+    }
+
+    #[test]
+    fn driver_reads_preallocate_full_buffer_and_reject_oversized_return() {
+        struct ProcDriver {
+            payload: &'static [u8],
+            interrupted_once: bool,
+            done: bool,
+        }
+        impl Read for ProcDriver {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if !self.interrupted_once {
+                    self.interrupted_once = true;
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, "retry"));
+                }
+                if self.done {
+                    return Ok(0);
+                }
+                assert!(buf.len() > MAX_DRIVER_REPLY as usize);
+                self.done = true;
+                buf[..self.payload.len()].copy_from_slice(self.payload);
+                Ok(self.payload.len())
+            }
+        }
+        struct OversizedReturn;
+        impl Read for OversizedReturn {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                Ok(buf.len() + 1)
+            }
+        }
+        let payload = b"HDMIConnected=1\nAudioData=1\nCodec=PCM\nSamplingRate=48000\n";
+        let text = read_bounded(ProcDriver {
+            payload,
+            interrupted_once: false,
+            done: false,
+        })
+        .unwrap();
+        assert_eq!(text.as_bytes(), payload);
+        let error = read_bounded(OversizedReturn).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 }
